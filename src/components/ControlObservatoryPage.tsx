@@ -1,22 +1,29 @@
 import { useMemo, useState } from 'react';
 import {
+  Activity,
   CloudRain,
   Compass,
   Dices,
   Eye,
+  Flame,
   Heart,
   Pause,
   Play,
   Plus,
   RefreshCw,
   Search,
+  ShieldCheck,
+  Sparkles,
   Sun,
   Trash2,
 } from 'lucide-react';
 import {
   BIOME_PRESETS,
-  HABITABLE_RADIUS,
+  VOLCANO_CENTER_X,
+  VOLCANO_CENTER_Z,
+  getSeasonName,
 } from '../life/lifeEngine';
+import { User } from 'firebase/auth';
 import {
   BiomePresetId,
   LifeWorldState,
@@ -24,6 +31,8 @@ import {
   SpeciesId,
   WorldControls,
 } from '../life/lifeTypes';
+import { SavedWorldRecord } from '../life/cloudWorlds';
+import { CloudSanctuaryPanel } from './CloudSanctuaryPanel';
 
 interface ControlObservatoryPageProps {
   world: LifeWorldState;
@@ -34,8 +43,31 @@ interface ControlObservatoryPageProps {
   onCreateNewWorld: (biome: BiomePresetId, seed: number) => void;
   onSpawnSpecies: (species: SpeciesId, count: number) => void;
   onTriggerRain: () => void;
+  onTriggerGaiaPulse: () => void;
+  onChannelPowerOfLife: () => void;
+  onTriggerEruption: () => void;
   onBoostBeing: (id: string) => void;
   onRemoveBeing: (id: string) => void;
+  authReady: boolean;
+  user: User | null;
+  authBusy: boolean;
+  authError: string | null;
+  onSignIn: () => void;
+  onSignOut: () => void;
+  savedWorlds: SavedWorldRecord[];
+  loadingWorlds: boolean;
+  savingWorld: boolean;
+  cloudError: string | null;
+  activeCloudWorldId: string | null;
+  onSaveNewWorld: (name: string, notes: string) => Promise<void>;
+  onUpdateActiveWorld: (
+    worldId: string,
+    name: string,
+    notes: string,
+  ) => Promise<void>;
+  onLoadSavedWorld: (record: SavedWorldRecord) => void;
+  onDeleteSavedWorld: (worldId: string) => Promise<void>;
+  onRefreshWorlds: () => void;
 }
 
 type SpeciesFilter = 'all' | SpeciesId;
@@ -56,8 +88,27 @@ export function ControlObservatoryPage({
   onCreateNewWorld,
   onSpawnSpecies,
   onTriggerRain,
+  onTriggerGaiaPulse,
+  onChannelPowerOfLife,
+  onTriggerEruption,
   onBoostBeing,
   onRemoveBeing,
+  authReady,
+  user,
+  authBusy,
+  authError,
+  onSignIn,
+  onSignOut,
+  savedWorlds,
+  loadingWorlds,
+  savingWorld,
+  cloudError,
+  activeCloudWorldId,
+  onSaveNewWorld,
+  onUpdateActiveWorld,
+  onLoadSavedWorld,
+  onDeleteSavedWorld,
+  onRefreshWorlds,
 }: ControlObservatoryPageProps) {
   const [speciesFilter, setSpeciesFilter] = useState<SpeciesFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -146,11 +197,13 @@ export function ControlObservatoryPage({
       predLine: buildLine((s) => s.predators),
       pollLine: buildLine((s) => s.pollinators),
       floraLine: buildLine((s) => (s.avgFlora / 100) * maxPop),
+      harmonyLine: buildLine((s) => (s.harmony / 100) * maxPop),
     };
   }, [world.history, world.controls.maxPopulation]);
 
   const controls = world.controls;
   const activeBiome = BIOME_PRESETS[controls.biome];
+  const seasonName = getSeasonName(world.gaia.seasonPhase);
 
   return (
     <div className="w-full h-full overflow-y-auto cosmic-scroll bg-[#060911] text-slate-100">
@@ -162,7 +215,9 @@ export function ControlObservatoryPage({
               Biosphere Observatory &amp; World Control
             </h1>
             <p className="text-sm text-slate-400 mt-0.5">
-              <span>{activeBiome.name}</span>
+              <span>{activeBiome.name} · Earth Biosphere (510M km²)</span>
+              <span aria-hidden="true" className="mx-2">·</span>
+              <span>{seasonName}</span>
               <span aria-hidden="true" className="mx-2">·</span>
               <span className="font-mono-tabular">Seed #{controls.seed}</span>
               <span aria-hidden="true" className="mx-2">·</span>
@@ -176,7 +231,7 @@ export function ControlObservatoryPage({
             </p>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
             <button
               type="button"
               onClick={() => onUpdateControls({ paused: !controls.paused })}
@@ -201,6 +256,47 @@ export function ControlObservatoryPage({
             >
               <CloudRain className="w-3.5 h-3.5" />
               <span>Rain Bloom</span>
+            </button>
+            <button
+              type="button"
+              onClick={onTriggerEruption}
+              className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-medium bg-orange-500/20 hover:bg-orange-500/30 text-orange-200 border border-orange-500/45 cursor-pointer whitespace-nowrap"
+            >
+              <Flame className="w-3.5 h-3.5" />
+              <span>Erupt Volcano</span>
+            </button>
+            <button
+              type="button"
+              onClick={onChannelPowerOfLife}
+              className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-medium bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-400/50 cursor-pointer whitespace-nowrap"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>Power of Life</span>
+            </button>
+            <button
+              type="button"
+              onClick={onTriggerGaiaPulse}
+              className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-medium bg-teal-500/20 hover:bg-teal-500/30 text-teal-200 border border-teal-500/40 cursor-pointer whitespace-nowrap"
+            >
+              <Activity className="w-3.5 h-3.5" />
+              <span>Gaia Pulse</span>
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                onUpdateControls({ autoManage: !controls.autoManage })
+              }
+              aria-pressed={controls.autoManage}
+              className={`flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-medium border cursor-pointer whitespace-nowrap ${
+                controls.autoManage
+                  ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200 hover:bg-emerald-500/30'
+                  : 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700'
+              }`}
+            >
+              <ShieldCheck className="w-3.5 h-3.5" />
+              <span>
+                {controls.autoManage ? 'Auto-Manage: On' : 'Auto-Manage: Off'}
+              </span>
             </button>
           </div>
         </div>
@@ -261,9 +357,80 @@ export function ControlObservatoryPage({
               </div>
             </div>
 
+            {/* Earth Consciousness, Power of Life & Mount Ignis Volcano Metrics Row */}
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3.5">
+              <div className="p-3.5 rounded-xl bg-[#0b101d] border border-amber-500/30">
+                <div className="text-xs text-slate-400">Power of Life</div>
+                <div
+                  data-testid="kpi-power-of-life"
+                  className="text-xl font-semibold font-mono-tabular text-amber-300 mt-1"
+                >
+                  {Math.round(world.gaia.powerOfLife)}%
+                  <span className="text-[11px] font-normal text-emerald-300 ml-1.5">
+                    {world.gaia.powerFlux >= 0 ? '+' : ''}
+                    {world.gaia.powerFlux.toFixed(1)}/s
+                  </span>
+                </div>
+                <div className="text-[11px] text-slate-400 mt-0.5 truncate">
+                  {controls.autoManage
+                    ? world.gaia.lastStewardAction
+                    : 'Manual stewardship'}
+                </div>
+              </div>
+
+              <div className="p-3.5 rounded-xl bg-[#0b101d] border border-orange-500/30">
+                <div className="text-xs text-slate-400">Mount Ignis Volcano</div>
+                <div
+                  data-testid="kpi-volcano-activity"
+                  className="text-xl font-semibold font-mono-tabular text-orange-300 mt-1"
+                >
+                  {Math.round(world.gaia.volcanoActivity)}%
+                </div>
+                <div className="text-[11px] text-slate-400 mt-0.5 font-mono-tabular">
+                  {world.gaia.eruptionCount} eruptions logged
+                </div>
+              </div>
+
+              <div className="p-3.5 rounded-xl bg-[#0b101d] border border-slate-800">
+                <div className="text-xs text-slate-400">Gaia Harmony</div>
+                <div
+                  data-testid="kpi-gaia-harmony"
+                  className="text-xl font-semibold font-mono-tabular text-teal-300 mt-1"
+                >
+                  {Math.round(world.gaia.harmonyIndex)}%
+                </div>
+                <div className="text-[11px] text-slate-400 mt-0.5">
+                  Twin-Island Equilibrium
+                </div>
+              </div>
+
+              <div className="p-3.5 rounded-xl bg-[#0b101d] border border-slate-800">
+                <div className="text-xs text-slate-400">Biosphere Awareness</div>
+                <div className="text-xl font-semibold font-mono-tabular text-violet-300 mt-1">
+                  {Math.round(world.gaia.biosphereAwareness)}%
+                </div>
+                <div className="text-[11px] text-slate-400 mt-0.5">
+                  Collective Consciousness
+                </div>
+              </div>
+
+              <div className="col-span-2 sm:col-span-1 p-3.5 rounded-xl bg-[#0b101d] border border-slate-800">
+                <div className="text-xs text-slate-400">Mycelial &amp; Links</div>
+                <div className="text-xl font-semibold font-mono-tabular text-emerald-300 mt-1">
+                  {Math.round(world.gaia.mycelialFlow)}%
+                  <span className="text-[11px] font-normal text-slate-400 ml-1.5">
+                    · {world.gaia.links.length}
+                  </span>
+                </div>
+                <div className="text-[11px] text-slate-400 mt-0.5">
+                  Root Web &amp; Mind-Links
+                </div>
+              </div>
+            </div>
+
             {/* Visual Radar + Population Dynamics Chart */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              {/* Live 2D Biosphere Radar Map */}
+              {/* Live 2D Biosphere Radar Map (Gaia Island + Mount Ignis Volcano) */}
               <section
                 aria-labelledby="radar-heading"
                 className="p-4 rounded-xl bg-[#0b101d] border border-slate-800"
@@ -274,34 +441,45 @@ export function ControlObservatoryPage({
                       id="radar-heading"
                       className="text-sm font-semibold text-white"
                     >
-                      Live Biosphere Radar
+                      Live Dual-Island Radar
                     </h2>
                     <p className="text-xs text-slate-400">
-                      Click any living being to inspect or locate in 3D
+                      Gaia Island &amp; Mount Ignis Volcanic Island · Click a being
                     </p>
                   </div>
-                  <div className="flex items-center gap-3 text-[11px] text-slate-300">
-                    <span>▲ Herbivore</span>
-                    <span className="text-rose-300">◆ Predator</span>
-                    <span className="text-sky-300">● Pollinator</span>
+                  <div className="flex items-center gap-2.5 text-[11px] text-slate-300">
+                    <span>▲ Herb</span>
+                    <span className="text-rose-300">◆ Pred</span>
+                    <span className="text-sky-300">● Poll</span>
                   </div>
                 </div>
 
                 <div className="flex justify-center">
                   <svg
-                    viewBox="-50 -50 100 100"
-                    className="w-full max-w-[290px] aspect-square rounded-lg bg-[#070b14] border border-slate-800/80"
+                    viewBox="-52 -56 176 112"
+                    className="w-full max-w-[380px] aspect-[176/112] rounded-lg bg-[#070b14] border border-slate-800/80"
                     role="img"
-                    aria-label="Top-down radar map of living beings and flora groves"
+                    aria-label="Top-down radar map of Gaia Island, Mount Ignis Volcanic Island, living beings, and flora groves"
                   >
-                    {/* Island boundary & central water basin */}
+                    {/* Natural Basalt Land Bridge */}
+                    <line
+                      x1="33"
+                      y1="-6"
+                      x2="51"
+                      y2="-11"
+                      stroke="#3f3f46"
+                      strokeWidth="6"
+                      strokeLinecap="round"
+                    />
+
+                    {/* Gaia Island & central water basin */}
                     <circle
                       cx="0"
                       cy="0"
-                      r={HABITABLE_RADIUS}
+                      r="39"
                       fill="#12211d"
                       stroke="#1e3a34"
-                      strokeWidth="0.6"
+                      strokeWidth="0.7"
                     />
                     <circle
                       cx="0"
@@ -309,24 +487,62 @@ export function ControlObservatoryPage({
                       r="10"
                       fill="#0e3a52"
                       stroke="#1d7594"
-                      strokeWidth="0.4"
-                      opacity="0.8"
+                      strokeWidth="0.5"
+                      opacity="0.85"
                     />
+
+                    {/* Mount Ignis Volcanic Island & active caldera */}
+                    <circle
+                      cx={VOLCANO_CENTER_X}
+                      cy={VOLCANO_CENTER_Z}
+                      r="28"
+                      fill="#192320"
+                      stroke="#52525b"
+                      strokeWidth="0.7"
+                    />
+                    <circle
+                      cx={VOLCANO_CENTER_X}
+                      cy={VOLCANO_CENTER_Z}
+                      r="13.5"
+                      fill="#27272a"
+                      stroke="#52525b"
+                      strokeWidth="0.5"
+                    />
+                    {world.gaia.eruptionEnergy > 0.12 && (
+                      <circle
+                        cx={VOLCANO_CENTER_X}
+                        cy={VOLCANO_CENTER_Z}
+                        r={5 + world.gaia.eruptionEnergy * 18}
+                        fill="none"
+                        stroke="#fb923c"
+                        strokeWidth="0.7"
+                        opacity={Math.min(0.85, world.gaia.eruptionEnergy * 0.7)}
+                      />
+                    )}
+                    <circle
+                      cx={VOLCANO_CENTER_X}
+                      cy={VOLCANO_CENTER_Z}
+                      r="4.2"
+                      fill="#f97316"
+                      stroke="#fbbf24"
+                      strokeWidth="0.6"
+                    />
+
                     <line
-                      x1="-46"
+                      x1="-48"
                       y1="0"
-                      x2="46"
+                      x2="118"
                       y2="0"
                       stroke="#1e293b"
-                      strokeWidth="0.3"
+                      strokeWidth="0.35"
                     />
                     <line
                       x1="0"
-                      y1="-46"
+                      y1="-50"
                       x2="0"
-                      y2="46"
+                      y2="50"
                       stroke="#1e293b"
-                      strokeWidth="0.3"
+                      strokeWidth="0.35"
                     />
 
                     {/* Flora groves */}
@@ -340,6 +556,58 @@ export function ControlObservatoryPage({
                         opacity={f.kind === 'tree' ? 0.55 : 0.72}
                       />
                     ))}
+
+                    {/* Earth Consciousness Mind-Links */}
+                    {world.gaia.links.map((lk, idx) => (
+                      <line
+                        key={`lnk-${idx}`}
+                        x1={lk.fromX}
+                        y1={lk.fromZ}
+                        x2={lk.toX}
+                        y2={lk.toZ}
+                        stroke={
+                          lk.kind === 'life'
+                            ? '#fde047'
+                            : lk.kind === 'warning'
+                              ? '#fbbf24'
+                              : lk.kind === 'symbiosis'
+                                ? '#38bdf8'
+                                : lk.kind === 'gaia'
+                                  ? '#a78bfa'
+                                  : '#34d399'
+                        }
+                        strokeWidth={lk.kind === 'life' ? '0.65' : '0.45'}
+                        opacity={lk.kind === 'life' ? '0.85' : '0.65'}
+                      />
+                    ))}
+
+                    {/* Heart of Gaia Sanctuary & Pulse Wave */}
+                    {world.gaia.pulseEnergy > 0.05 && (
+                      <circle
+                        cx={world.gaia.sanctuaryX}
+                        cy={world.gaia.sanctuaryZ}
+                        r={Math.min(48, world.gaia.pulseRadius)}
+                        fill="none"
+                        stroke="#5eead4"
+                        strokeWidth="0.6"
+                        opacity={Math.min(0.85, world.gaia.pulseEnergy)}
+                      />
+                    )}
+                    <g
+                      transform={`translate(${world.gaia.sanctuaryX.toFixed(2)}, ${world.gaia.sanctuaryZ.toFixed(2)})`}
+                    >
+                      <circle
+                        r="3.2"
+                        fill="#2dd4bf"
+                        opacity="0.2"
+                      />
+                      <polygon
+                        points="0,-2.4 2.1,0 0,2.4 -2.1,0"
+                        fill="#5eead4"
+                        stroke="#042f2e"
+                        strokeWidth="0.4"
+                      />
+                    </g>
 
                     {/* Living Beings */}
                     {world.beings.map((b) => {
@@ -403,13 +671,16 @@ export function ControlObservatoryPage({
 
                 {selectedBeing && (
                   <div className="mt-3 pt-3 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <div>
+                    <div className="min-w-0">
                       <span className="font-semibold text-white">
                         {selectedBeing.name}
                       </span>
                       <span className="text-slate-400 ml-2">
-                        {selectedBeing.state} · Energy {Math.round(selectedBeing.energy)}%
+                        {selectedBeing.mood} · {selectedBeing.state} · Aware {Math.round(selectedBeing.awareness)}%
                       </span>
+                      <div className="text-[11px] text-slate-400 truncate mt-0.5">
+                        {selectedBeing.memoryText}
+                      </div>
                     </div>
                     <div className="flex items-center gap-1.5">
                       <button
@@ -501,6 +772,13 @@ export function ControlObservatoryPage({
                     />
                     <polyline
                       fill="none"
+                      stroke="#a78bfa"
+                      strokeWidth="1.8"
+                      points={chartData.harmonyLine}
+                      opacity="0.85"
+                    />
+                    <polyline
+                      fill="none"
                       stroke="#38bdf8"
                       strokeWidth="2"
                       points={chartData.pollLine}
@@ -520,6 +798,10 @@ export function ControlObservatoryPage({
                   <span className="flex items-center gap-1.5">
                     <span className="w-3 h-0.5 bg-sky-400 inline-block" />
                     Pollinators
+                  </span>
+                  <span className="flex items-center gap-1.5">
+                    <span className="w-3 h-0.5 bg-violet-400 inline-block" />
+                    Gaia Harmony
                   </span>
                   <span className="flex items-center gap-1.5">
                     <span className="w-3 h-0.5 border-t border-dashed border-green-500 inline-block" />
@@ -605,7 +887,8 @@ export function ControlObservatoryPage({
                       <tr>
                         <th className="py-2 pr-3 font-medium">Name</th>
                         <th className="py-2 px-3 font-medium">Species</th>
-                        <th className="py-2 px-3 font-medium">State</th>
+                        <th className="py-2 px-3 font-medium">State &amp; Mood</th>
+                        <th className="py-2 px-3 font-medium text-right">Aware</th>
                         <th className="py-2 px-3 font-medium text-right">Energy</th>
                         <th className="py-2 px-3 font-medium text-right">Hydration</th>
                         <th className="py-2 px-3 font-medium text-right">Gen / Age</th>
@@ -627,7 +910,10 @@ export function ControlObservatoryPage({
                             {b.species}
                           </td>
                           <td className="py-2 px-3 text-slate-300 whitespace-nowrap">
-                            {b.state}
+                            {b.state} · <span className="text-slate-400">{b.mood}</span>
+                          </td>
+                          <td className="py-2 px-3 text-right font-mono-tabular text-teal-300">
+                            {Math.round(b.awareness)}%
                           </td>
                           <td className="py-2 px-3 text-right font-mono-tabular text-slate-200">
                             {Math.round(b.energy)}%
@@ -701,8 +987,29 @@ export function ControlObservatoryPage({
             </section>
           </div>
 
-          {/* RIGHT ZONE: CONTROL DECK (Create World, Environment, Species) */}
+          {/* RIGHT ZONE: CONTROL DECK (Cloud Sync, Create World, Environment, Species) */}
           <div className="xl:col-span-4 space-y-5">
+            <CloudSanctuaryPanel
+              authReady={authReady}
+              user={user}
+              authBusy={authBusy}
+              authError={authError}
+              onSignIn={onSignIn}
+              onSignOut={onSignOut}
+              savedWorlds={savedWorlds}
+              loadingWorlds={loadingWorlds}
+              savingWorld={savingWorld}
+              cloudError={cloudError}
+              activeCloudWorldId={activeCloudWorldId}
+              currentBiome={controls.biome}
+              currentSeed={controls.seed}
+              onSaveNewWorld={onSaveNewWorld}
+              onUpdateActiveWorld={onUpdateActiveWorld}
+              onLoadSavedWorld={onLoadSavedWorld}
+              onDeleteSavedWorld={onDeleteSavedWorld}
+              onRefreshWorlds={onRefreshWorlds}
+            />
+
             {/* 1. World Creation & Biome Generator */}
             <section
               aria-labelledby="create-world-heading"
@@ -864,6 +1171,29 @@ export function ControlObservatoryPage({
               </div>
 
               <div>
+                <div className="flex justify-between text-xs mb-1.5">
+                  <label htmlFor="obs-gaia-resonance" className="text-slate-300">
+                    Gaia Resonance
+                  </label>
+                  <span className="font-mono-tabular text-slate-100">
+                    {controls.gaiaResonance.toFixed(2)}×
+                  </span>
+                </div>
+                <input
+                  id="obs-gaia-resonance"
+                  type="range"
+                  min={0.2}
+                  max={2}
+                  step={0.05}
+                  value={controls.gaiaResonance}
+                  onChange={(e) =>
+                    onUpdateControls({ gaiaResonance: parseFloat(e.target.value) })
+                  }
+                  className="cosmic-slider"
+                />
+              </div>
+
+              <div>
                 <div className="flex items-center justify-between text-xs mb-1.5">
                   <label htmlFor="obs-timeofday" className="text-slate-300">
                     Time of Day
@@ -902,6 +1232,31 @@ export function ControlObservatoryPage({
                   }
                   className="cosmic-slider"
                 />
+              </div>
+
+              <div className="pt-2 border-t border-slate-800/80 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-xs font-medium text-slate-200">
+                    Autonomous Island Management
+                  </div>
+                  <div className="text-[11px] text-slate-400">
+                    Protects all 3 species, flora &amp; springs with Power of Life
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpdateControls({ autoManage: !controls.autoManage })
+                  }
+                  aria-pressed={controls.autoManage}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-medium border cursor-pointer shrink-0 ${
+                    controls.autoManage
+                      ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
+                      : 'bg-slate-900 border-slate-700 text-slate-400'
+                  }`}
+                >
+                  {controls.autoManage ? 'Active' : 'Paused'}
+                </button>
               </div>
             </section>
 

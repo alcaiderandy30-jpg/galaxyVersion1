@@ -1,0 +1,269 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account profile isolated to the authenticated owner.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Immutable Firebase Auth UID matching document ID."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 80,
+          "description": "User display name."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 0,
+          "maxLength": 160,
+          "description": "Verified user email address."
+        },
+        "photoUrl": {
+          "type": "string",
+          "format": "uri",
+          "minLength": 0,
+          "maxLength": 300,
+          "description": "Optional avatar URL."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when profile was last updated."
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "email",
+        "photoUrl",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WorldControlsSnapshot": {
+      "title": "WorldControlsSnapshot",
+      "description": "Simulation climate, genetics, and consciousness resonance parameters.",
+      "type": "object",
+      "properties": {
+        "simSpeed": {
+          "type": "number",
+          "description": "Simulation speed multiplier (0 to 4)."
+        },
+        "sunlight": {
+          "type": "number",
+          "description": "Solar irradiance intensity (0.2 to 2)."
+        },
+        "rainfall": {
+          "type": "number",
+          "description": "Biosphere rainfall multiplier (0.1 to 2)."
+        },
+        "gaiaResonance": {
+          "type": "number",
+          "description": "Gaia consciousness resonance multiplier (0.2 to 2)."
+        },
+        "mutationRate": {
+          "type": "number",
+          "description": "Genetic trait mutation rate (0 to 0.5)."
+        },
+        "maxPopulation": {
+          "type": "integer",
+          "description": "Carrying capacity of living beings (20 to 120)."
+        },
+        "paused": {
+          "type": "boolean",
+          "description": "Whether the simulation was paused at save time."
+        },
+        "timeOfDay": {
+          "type": "number",
+          "description": "Normalized time of day (0 to 1)."
+        },
+        "autoDayNight": {
+          "type": "boolean",
+          "description": "Whether day/night cycle advances automatically."
+        }
+      },
+      "required": [
+        "simSpeed",
+        "sunlight",
+        "rainfall",
+        "gaiaResonance",
+        "mutationRate",
+        "maxPopulation",
+        "paused",
+        "timeOfDay",
+        "autoDayNight"
+      ]
+    },
+    "WorldMetricsSnapshot": {
+      "title": "WorldMetricsSnapshot",
+      "description": "Biosphere vitality and Gaia consciousness telemetry recorded at save time.",
+      "type": "object",
+      "properties": {
+        "simTime": {
+          "type": "number",
+          "description": "Elapsed simulation seconds."
+        },
+        "harmonyIndex": {
+          "type": "number",
+          "description": "Gaia harmony index percentage (0 to 100)."
+        },
+        "biosphereAwareness": {
+          "type": "number",
+          "description": "Collective biosphere awareness percentage (0 to 100)."
+        },
+        "mycelialFlow": {
+          "type": "number",
+          "description": "Mycelial nutrient flow percentage (0 to 100)."
+        },
+        "beingCount": {
+          "type": "integer",
+          "description": "Total active living beings."
+        },
+        "herbivoreCount": {
+          "type": "integer",
+          "description": "Herbivore population count."
+        },
+        "predatorCount": {
+          "type": "integer",
+          "description": "Predator population count."
+        },
+        "pollinatorCount": {
+          "type": "integer",
+          "description": "Pollinator population count."
+        },
+        "totalBirths": {
+          "type": "integer",
+          "description": "Cumulative births in this world."
+        },
+        "totalDeaths": {
+          "type": "integer",
+          "description": "Cumulative deaths in this world."
+        },
+        "seasonName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "enum": [
+            "Spring Bloom",
+            "Radiant Summer",
+            "Golden Autumn",
+            "Still Winter"
+          ],
+          "description": "Active seasonal phase name."
+        }
+      },
+      "required": [
+        "simTime",
+        "harmonyIndex",
+        "biosphereAwareness",
+        "mycelialFlow",
+        "beingCount",
+        "herbivoreCount",
+        "predatorCount",
+        "pollinatorCount",
+        "totalBirths",
+        "totalDeaths",
+        "seasonName"
+      ]
+    },
+    "SavedWorld": {
+      "title": "SavedWorld",
+      "description": "Saved Aetherion Living World configuration and Gaia telemetry snapshot.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Immutable UID of the world owner."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "User-assigned title for the saved biosphere."
+        },
+        "biome": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "enum": [
+            "temperate-valley",
+            "emerald-savanna",
+            "archipelago",
+            "alpine-basin"
+          ],
+          "description": "Biome preset identifier."
+        },
+        "seed": {
+          "type": "integer",
+          "description": "Deterministic terrain seed (1 to 99999)."
+        },
+        "notes": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 240,
+          "description": "Optional observer notes for this world."
+        },
+        "controls": {
+          "type": "object",
+          "$ref": "#/entities/WorldControlsSnapshot",
+          "description": "Saved climate and simulation parameter map."
+        },
+        "metrics": {
+          "type": "object",
+          "$ref": "#/entities/WorldMetricsSnapshot",
+          "description": "Saved biosphere consciousness telemetry map."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when saved world was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when saved world was last updated."
+        }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "biome",
+        "seed",
+        "notes",
+        "controls",
+        "metrics",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserProfile"
+      },
+      "description": "Owner-isolated user profile documents."
+    },
+    "/worlds/{worldId}": {
+      "schema": {
+        "$ref": "#/entities/SavedWorld"
+      },
+      "description": "Owner-scoped saved Living World biosphere snapshots."
+    }
+  }
+}

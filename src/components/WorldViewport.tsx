@@ -4,6 +4,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import {
   BIOME_PRESETS,
+  getSeasonName,
   stepLifeWorld,
 } from '../life/lifeEngine';
 import { LifeWorldState, LivingBeing, SpeciesId } from '../life/lifeTypes';
@@ -15,11 +16,14 @@ import {
   ChevronUp,
   CloudRain,
   Crosshair,
+  Flame,
   Heart,
   Pause,
   Play,
   Plus,
+  ShieldCheck,
   SlidersHorizontal,
+  Sparkles,
   X,
 } from 'lucide-react';
 
@@ -31,10 +35,14 @@ interface WorldViewportProps {
   onTickSnapshot: () => void;
   onSpawnSpecies: (species: SpeciesId, count: number) => void;
   onTriggerRain: () => void;
+  onChannelPowerOfLife: () => void;
+  onTriggerEruption: () => void;
+  onToggleAutoManage: () => void;
   onBoostBeing: (id: string) => void;
   onTogglePause: () => void;
   onOpenObservatory: () => void;
   paused: boolean;
+  autoManage: boolean;
   simSpeed: number;
   selectedBeing: LivingBeing | null;
 }
@@ -71,17 +79,21 @@ export function WorldViewport({
   onTickSnapshot,
   onSpawnSpecies,
   onTriggerRain,
+  onChannelPowerOfLife,
+  onTriggerEruption,
+  onToggleAutoManage,
   onBoostBeing,
   onTogglePause,
   onOpenObservatory,
   paused,
+  autoManage,
   simSpeed,
   selectedBeing,
 }: WorldViewportProps) {
   const mountRef = useRef<HTMLDivElement>(null);
   const [dockCollapsed, setDockCollapsed] = useState(false);
   const [followSelected, setFollowSelected] = useState(false);
-  const [cameraMode, setCameraMode] = useState<'overview' | 'lakefront'>('overview');
+  const [cameraMode, setCameraMode] = useState<'overview' | 'sanctuary' | 'volcano'>('overview');
 
   const selectedIdRef = useRef(selectedBeingId);
   selectedIdRef.current = selectedBeingId;
@@ -101,8 +113,8 @@ export function WorldViewport({
     targetPos: [number, number, number];
   }>({
     active: false,
-    camPos: [36, 26, 42],
-    targetPos: [0, 1, 0],
+    camPos: [44, 48, 96],
+    targetPos: [30, 3, -6],
   });
 
   const sceneHandleRef = useRef<ReturnType<typeof buildLivingWorldScene> | null>(
@@ -117,6 +129,7 @@ export function WorldViewport({
         w.controls.seed,
         w.controls.biome,
         w.flora,
+        w.gaia,
       );
     }
   }, [worldVersion, worldRef]);
@@ -156,7 +169,7 @@ export function WorldViewport({
     const scene = new THREE.Scene();
     const initialBiome = BIOME_PRESETS[worldRef.current.controls.biome];
     scene.background = new THREE.Color(initialBiome.skyDayHex);
-    scene.fog = new THREE.FogExp2(initialBiome.skyDayHex, 0.0085);
+    scene.fog = new THREE.FogExp2(initialBiome.skyDayHex, 0.0038);
 
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
     const roomEnv = new RoomEnvironment();
@@ -165,15 +178,15 @@ export function WorldViewport({
     roomEnv.dispose();
     pmremGenerator.dispose();
 
-    const camera = new THREE.PerspectiveCamera(48, width / height, 0.3, 400);
-    camera.position.set(36, 26, 42);
+    const camera = new THREE.PerspectiveCamera(48, width / height, 0.3, 900);
+    camera.position.set(44, 48, 96);
 
     const controls = new OrbitControls(camera, renderer.domElement);
-    controls.target.set(0, 1, 0);
+    controls.target.set(30, 3, -6);
     controls.enableDamping = !isSoftwareGl;
     controls.dampingFactor = 0.06;
     controls.minDistance = 8;
-    controls.maxDistance = 110;
+    controls.maxDistance = 210;
     controls.maxPolarAngle = Math.PI / 2 - 0.06;
     controls.update();
 
@@ -184,16 +197,16 @@ export function WorldViewport({
 
     // Warm sun directional key light + cool HemisphereLight fill
     const sunLight = new THREE.DirectionalLight('#fff3d6', 2.4);
-    sunLight.position.set(28, 40, 22);
+    sunLight.position.set(58, 52, 22);
     if (!isSoftwareGl) {
       sunLight.castShadow = true;
       sunLight.shadow.mapSize.set(1024, 1024);
-      sunLight.shadow.camera.left = -45;
-      sunLight.shadow.camera.right = 45;
-      sunLight.shadow.camera.top = 45;
-      sunLight.shadow.camera.bottom = -45;
+      sunLight.shadow.camera.left = -110;
+      sunLight.shadow.camera.right = 110;
+      sunLight.shadow.camera.top = 110;
+      sunLight.shadow.camera.bottom = -110;
       sunLight.shadow.camera.near = 5;
-      sunLight.shadow.camera.far = 120;
+      sunLight.shadow.camera.far = 230;
       sunLight.shadow.bias = -0.0005;
     }
     scene.add(sunLight);
@@ -307,9 +320,9 @@ export function WorldViewport({
       }
       sunLight.intensity = (0.55 + daylight * 2.1) * world.controls.sunlight;
       sunLight.position.set(
-        Math.cos(dayAngle) * 38,
-        14 + daylight * 32,
-        Math.sin(dayAngle) * 28,
+        30 + Math.cos(dayAngle) * 58,
+        18 + daylight * 38,
+        -6 + Math.sin(dayAngle) * 42,
       );
       hemiLight.intensity = 0.45 + daylight * 0.85;
 
@@ -383,26 +396,38 @@ export function WorldViewport({
     };
   }, [worldRef]);
 
-  const handleCameraMode = (mode: 'overview' | 'lakefront') => {
+  const handleCameraMode = (mode: 'overview' | 'sanctuary' | 'volcano') => {
     setCameraMode(mode);
     setFollowSelected(false);
+    const g = worldRef.current.gaia;
     if (mode === 'overview') {
       flyPresetRef.current = {
         active: true,
-        camPos: [36, 26, 42],
-        targetPos: [0, 1, 0],
+        camPos: [44, 48, 96],
+        targetPos: [30, 3, -6],
+      };
+    } else if (mode === 'sanctuary') {
+      flyPresetRef.current = {
+        active: true,
+        camPos: [
+          g.sanctuaryX * 0.25 + 10,
+          g.sanctuaryY + 8.5,
+          g.sanctuaryZ * 0.25 + 12,
+        ],
+        targetPos: [g.sanctuaryX, g.sanctuaryY + 2.8, g.sanctuaryZ],
       };
     } else {
       flyPresetRef.current = {
         active: true,
-        camPos: [14, 9, 18],
-        targetPos: [0, 0.5, 0],
+        camPos: [g.volcanoX + 22, g.volcanoY + 20, g.volcanoZ + 32],
+        targetPos: [g.volcanoX, g.volcanoY + 3.2, g.volcanoZ],
       };
     }
   };
 
   const w = worldRef.current;
   const biome = BIOME_PRESETS[w.controls.biome];
+  const seasonName = getSeasonName(w.gaia.seasonPhase);
 
   return (
     <div className="relative w-full h-full overflow-hidden">
@@ -412,14 +437,19 @@ export function WorldViewport({
         aria-label="Interactive 3D living world biosphere viewport"
       />
 
-      {/* Top-Left Biome Summary */}
+      {/* Top-Left Biome & Earth Consciousness Summary */}
       <div className="fixed top-16 left-4 z-10 pointer-events-none hidden sm:block">
         <div className="px-3.5 py-2 rounded-lg bg-[#080c16]/90 border border-slate-800/90">
           <div className="font-display text-sm font-semibold text-slate-100">
-            {biome.name}
+            {biome.name} · Earth Scale
           </div>
-          <div className="text-[11px] text-slate-400 mt-0.5 font-mono-tabular">
-            Seed #{w.controls.seed} · {w.beings.length} Living Beings · {simSpeed.toFixed(1)}×
+          <div className="text-[11px] text-slate-300 mt-0.5 font-mono-tabular">
+            {seasonName} · Life Power {Math.round(w.gaia.powerOfLife)}% · Volcano {Math.round(w.gaia.volcanoActivity)}% · {w.beings.length} Beings · {simSpeed.toFixed(1)}×
+          </div>
+          <div className="text-[11px] text-emerald-300/90 mt-0.5 truncate max-w-[440px]">
+            {autoManage
+              ? `Auto-Manage: ${w.gaia.lastStewardAction}`
+              : 'Auto-Manage: Off (Manual Island Control)'}
           </div>
         </div>
       </div>
@@ -434,7 +464,7 @@ export function WorldViewport({
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
               <div className="text-[11px] text-emerald-400 font-medium capitalize">
-                {selectedBeing.species} · Gen {selectedBeing.generation}
+                {selectedBeing.species} · Gen {selectedBeing.generation} · {selectedBeing.mood}
               </div>
               <div className="font-display text-sm font-semibold text-white truncate">
                 {selectedBeing.name}
@@ -453,7 +483,11 @@ export function WorldViewport({
             </button>
           </div>
 
-          <div className="mt-3 grid grid-cols-3 gap-2 text-xs">
+          <p className="mt-2 text-[11px] text-slate-300 leading-snug">
+            {selectedBeing.memoryText}
+          </p>
+
+          <div className="mt-2.5 grid grid-cols-4 gap-1.5 text-xs">
             <div>
               <div className="text-[10px] text-slate-400">Energy</div>
               <div className="font-mono-tabular text-slate-100">
@@ -464,6 +498,12 @@ export function WorldViewport({
               <div className="text-[10px] text-slate-400">Hydration</div>
               <div className="font-mono-tabular text-slate-100">
                 {Math.round(selectedBeing.hydration)}%
+              </div>
+            </div>
+            <div>
+              <div className="text-[10px] text-slate-400">Aware</div>
+              <div className="font-mono-tabular text-teal-300">
+                {Math.round(selectedBeing.awareness)}%
               </div>
             </div>
             <div>
@@ -501,7 +541,7 @@ export function WorldViewport({
       )}
 
       {/* Collapsible Bottom Action Dock (<= 15% height, solid rgba surface) */}
-      <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center max-w-[96vw]">
+      <div className="fixed bottom-3 sm:bottom-4 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center w-[95vw] xl:w-auto max-w-[96vw]">
         <button
           type="button"
           onClick={() => setDockCollapsed((c) => !c)}
@@ -523,83 +563,135 @@ export function WorldViewport({
         </button>
 
         {!dockCollapsed && (
-          <div className="px-2.5 py-1.5 rounded-xl bg-[#080c16]/95 border border-slate-700/80 flex flex-wrap sm:flex-nowrap items-center justify-center gap-1.5">
+          <div className="w-full xl:w-auto px-2 py-1.5 rounded-xl bg-[#080c16]/95 border border-slate-700/80 flex flex-wrap xl:flex-nowrap items-center justify-center gap-1 sm:gap-1.5">
             <button
               type="button"
               onClick={onTogglePause}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 cursor-pointer whitespace-nowrap shrink-0"
+              className="flex items-center gap-1 px-2 py-1 sm:px-2.5 sm:py-1.5 rounded-md text-[11px] sm:text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 cursor-pointer whitespace-nowrap shrink-0"
             >
               {paused ? (
                 <>
-                  <Play className="w-3.5 h-3.5 text-emerald-400" />
+                  <Play className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-emerald-400" />
                   <span>Resume</span>
                 </>
               ) : (
                 <>
-                  <Pause className="w-3.5 h-3.5 text-amber-400" />
+                  <Pause className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-amber-400" />
                   <span>Pause</span>
                 </>
               )}
             </button>
 
-            <div className="flex items-center gap-1 bg-slate-900/90 p-0.5 rounded-md border border-slate-800 shrink-0">
+            <div className="flex items-center gap-0.5 sm:gap-1 bg-slate-900/90 p-0.5 rounded-md border border-slate-800 shrink-0">
               <button
                 type="button"
                 onClick={() => handleCameraMode('overview')}
-                className={`px-2 py-1 rounded text-xs font-medium cursor-pointer whitespace-nowrap ${
+                className={`px-1.5 sm:px-2 py-1 rounded text-[11px] sm:text-xs font-medium cursor-pointer whitespace-nowrap ${
                   cameraMode === 'overview' && !followSelected
                     ? 'bg-slate-700 text-white'
                     : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
-                Island View
+                Earth
               </button>
               <button
                 type="button"
-                onClick={() => handleCameraMode('lakefront')}
-                className={`px-2 py-1 rounded text-xs font-medium cursor-pointer whitespace-nowrap ${
-                  cameraMode === 'lakefront' && !followSelected
+                onClick={() => handleCameraMode('sanctuary')}
+                className={`px-1.5 sm:px-2 py-1 rounded text-[11px] sm:text-xs font-medium cursor-pointer whitespace-nowrap ${
+                  cameraMode === 'sanctuary' && !followSelected
                     ? 'bg-slate-700 text-white'
                     : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
-                Lakefront
+                Gaia Heart
+              </button>
+              <button
+                type="button"
+                onClick={() => handleCameraMode('volcano')}
+                className={`px-1.5 sm:px-2 py-1 rounded text-[11px] sm:text-xs font-medium cursor-pointer whitespace-nowrap ${
+                  cameraMode === 'volcano' && !followSelected
+                    ? 'bg-orange-600/80 text-white'
+                    : 'text-orange-300/80 hover:text-orange-200'
+                }`}
+              >
+                Volcano
               </button>
             </div>
 
             <button
               type="button"
               onClick={() => onSpawnSpecies('herbivore', 3)}
-              className="flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-medium bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-200 border border-emerald-500/40 cursor-pointer whitespace-nowrap shrink-0"
+              className="flex items-center gap-1 px-1.5 py-1 sm:px-2 sm:py-1.5 rounded-md text-[11px] sm:text-xs font-medium bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-200 border border-emerald-500/40 cursor-pointer whitespace-nowrap shrink-0"
             >
-              <Plus className="w-3.5 h-3.5" />
+              <Plus className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
               <span>Herbivores</span>
             </button>
 
             <button
               type="button"
               onClick={() => onSpawnSpecies('predator', 1)}
-              className="flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-medium bg-rose-600/20 hover:bg-rose-600/30 text-rose-200 border border-rose-500/40 cursor-pointer whitespace-nowrap shrink-0"
+              className="flex items-center gap-1 px-1.5 py-1 sm:px-2 sm:py-1.5 rounded-md text-[11px] sm:text-xs font-medium bg-rose-600/20 hover:bg-rose-600/30 text-rose-200 border border-rose-500/40 cursor-pointer whitespace-nowrap shrink-0"
             >
-              <Plus className="w-3.5 h-3.5" />
+              <Plus className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
               <span>Predator</span>
             </button>
 
             <button
               type="button"
-              onClick={onTriggerRain}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium bg-sky-600/20 hover:bg-sky-600/30 text-sky-200 border border-sky-500/40 cursor-pointer whitespace-nowrap shrink-0"
+              onClick={() => onSpawnSpecies('pollinator', 3)}
+              className="flex items-center gap-1 px-1.5 py-1 sm:px-2 sm:py-1.5 rounded-md text-[11px] sm:text-xs font-medium bg-cyan-600/20 hover:bg-cyan-600/30 text-cyan-200 border border-cyan-500/40 cursor-pointer whitespace-nowrap shrink-0"
             >
-              <CloudRain className="w-3.5 h-3.5" />
-              <span>Rain Bloom</span>
+              <Plus className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+              <span>Pollinators</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onTriggerRain}
+              className="flex items-center gap-1 px-2 py-1 sm:px-2.5 sm:py-1.5 rounded-md text-[11px] sm:text-xs font-medium bg-sky-600/20 hover:bg-sky-600/30 text-sky-200 border border-sky-500/40 cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <CloudRain className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+              <span>Rain</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onTriggerEruption}
+              className="flex items-center gap-1 px-2 py-1 sm:px-2.5 sm:py-1.5 rounded-md text-[11px] sm:text-xs font-medium bg-orange-600/25 hover:bg-orange-600/35 text-orange-200 border border-orange-500/50 cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Flame className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+              <span>Erupt</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onChannelPowerOfLife}
+              className="flex items-center gap-1 px-2 py-1 sm:px-2.5 sm:py-1.5 rounded-md text-[11px] sm:text-xs font-medium bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-400/50 cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Sparkles className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+              <span>Power of Life</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onToggleAutoManage}
+              aria-pressed={autoManage}
+              className={`flex items-center gap-1 px-2 py-1 sm:px-2.5 sm:py-1.5 rounded-md text-[11px] sm:text-xs font-medium border cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
+                autoManage
+                  ? 'bg-teal-500/20 border-teal-400/50 text-teal-200 hover:bg-teal-500/30'
+                  : 'bg-slate-800 border-slate-700 text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <ShieldCheck className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+              <span>{autoManage ? 'Auto: On' : 'Auto: Off'}</span>
             </button>
 
             <button
               type="button"
               onClick={onOpenObservatory}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-semibold bg-sky-500 hover:bg-sky-400 text-slate-950 cursor-pointer whitespace-nowrap shrink-0"
+              className="flex items-center gap-1 px-2 py-1 sm:px-2.5 sm:py-1.5 rounded-md text-[11px] sm:text-xs font-semibold bg-sky-500 hover:bg-sky-400 text-slate-950 cursor-pointer whitespace-nowrap shrink-0"
             >
-              <SlidersHorizontal className="w-3.5 h-3.5" />
+              <SlidersHorizontal className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
               <span>See &amp; Control</span>
             </button>
           </div>

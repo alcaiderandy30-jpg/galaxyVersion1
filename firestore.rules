@@ -1,0 +1,171 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Shared Hardened Primitives ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // --- Validation Blueprint: UserProfile ---
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'photoUrl', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'photoUrl', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
+        && data.uid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.uid == request.auth.uid
+        && data.uid == userId
+        && data.displayName is string && data.displayName.size() <= 80
+        && data.email is string && data.email.size() <= 160
+        && data.photoUrl is string && data.photoUrl.size() <= 300
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // --- Validation Blueprint: SavedWorld ---
+    function isValidWorldControls(c) {
+      return c is map
+        && c.keys().hasAll([
+          'simSpeed', 'sunlight', 'rainfall', 'gaiaResonance',
+          'mutationRate', 'maxPopulation', 'paused', 'timeOfDay', 'autoDayNight'
+        ])
+        && c.keys().hasOnly([
+          'simSpeed', 'sunlight', 'rainfall', 'gaiaResonance',
+          'mutationRate', 'maxPopulation', 'paused', 'timeOfDay', 'autoDayNight'
+        ])
+        && c.simSpeed is number && c.simSpeed >= 0 && c.simSpeed <= 4
+        && c.sunlight is number && c.sunlight >= 0.2 && c.sunlight <= 2
+        && c.rainfall is number && c.rainfall >= 0.1 && c.rainfall <= 2
+        && c.gaiaResonance is number && c.gaiaResonance >= 0.2 && c.gaiaResonance <= 2
+        && c.mutationRate is number && c.mutationRate >= 0 && c.mutationRate <= 0.5
+        && c.maxPopulation is int && c.maxPopulation >= 20 && c.maxPopulation <= 120
+        && c.paused is bool
+        && c.timeOfDay is number && c.timeOfDay >= 0 && c.timeOfDay <= 1
+        && c.autoDayNight is bool;
+    }
+
+    function isValidWorldMetrics(m) {
+      return m is map
+        && m.keys().hasAll([
+          'simTime', 'harmonyIndex', 'biosphereAwareness', 'mycelialFlow',
+          'beingCount', 'herbivoreCount', 'predatorCount', 'pollinatorCount',
+          'totalBirths', 'totalDeaths', 'seasonName'
+        ])
+        && m.keys().hasOnly([
+          'simTime', 'harmonyIndex', 'biosphereAwareness', 'mycelialFlow',
+          'beingCount', 'herbivoreCount', 'predatorCount', 'pollinatorCount',
+          'totalBirths', 'totalDeaths', 'seasonName'
+        ])
+        && m.simTime is number && m.simTime >= 0
+        && m.harmonyIndex is number && m.harmonyIndex >= 0 && m.harmonyIndex <= 100
+        && m.biosphereAwareness is number && m.biosphereAwareness >= 0 && m.biosphereAwareness <= 100
+        && m.mycelialFlow is number && m.mycelialFlow >= 0 && m.mycelialFlow <= 100
+        && m.beingCount is int && m.beingCount >= 0 && m.beingCount <= 200
+        && m.herbivoreCount is int && m.herbivoreCount >= 0 && m.herbivoreCount <= 200
+        && m.predatorCount is int && m.predatorCount >= 0 && m.predatorCount <= 200
+        && m.pollinatorCount is int && m.pollinatorCount >= 0 && m.pollinatorCount <= 200
+        && m.totalBirths is int && m.totalBirths >= 0
+        && m.totalDeaths is int && m.totalDeaths >= 0
+        && m.seasonName is string && m.seasonName.size() >= 1 && m.seasonName.size() <= 32
+        && m.seasonName in ['Spring Bloom', 'Radiant Summer', 'Golden Autumn', 'Still Winter'];
+    }
+
+    function isValidSavedWorld(data) {
+      return data.keys().hasAll([
+          'ownerId', 'name', 'biome', 'seed', 'notes',
+          'controls', 'metrics', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'name', 'biome', 'seed', 'notes',
+          'controls', 'metrics', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.ownerId == request.auth.uid
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.biome is string && data.biome.size() >= 1 && data.biome.size() <= 32
+        && data.biome in ['temperate-valley', 'emerald-savanna', 'archipelago', 'alpine-basin']
+        && data.seed is int && data.seed >= 1 && data.seed <= 99999
+        && data.notes is string && data.notes.size() <= 240
+        && isValidWorldControls(data.controls)
+        && isValidWorldMetrics(data.metrics)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // --- Collection: /users/{userId} (PII strictly owner-only; listing forbidden) ---
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoUrl', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // --- Collection: /worlds/{worldId} (Owner-scoped saved Living Worlds) ---
+    match /worlds/{worldId} {
+      allow get: if isValidId(worldId)
+        && isSignedIn()
+        && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn()
+        && existing().ownerId == request.auth.uid;
+      allow create: if isVerified()
+        && isValidId(worldId)
+        && isValidSavedWorld(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+      allow update: if isVerified()
+        && isValidId(worldId)
+        && isValidSavedWorld(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'notes', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'biome', 'seed', 'notes', 'controls', 'metrics', 'updatedAt'])
+        );
+      allow delete: if isVerified()
+        && isValidId(worldId)
+        && existing().ownerId == request.auth.uid;
+    }
+  }
+}

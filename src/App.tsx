@@ -1,17 +1,35 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { User } from 'firebase/auth';
 import { X } from 'lucide-react';
 import { ControlObservatoryPage } from './components/ControlObservatoryPage';
 import { ControlSidebar } from './components/ControlSidebar';
 import { GalaxyViewport } from './components/GalaxyViewport';
 import { WorldViewport } from './components/WorldViewport';
 import {
+  signInWithGoogle,
+  signOutUser,
+  subscribeAuthState,
+} from './lib/firebase';
+import {
+  SavedWorldRecord,
+  deleteSavedWorld,
+  ensureUserProfile,
+  extractRestoredControls,
+  listSavedWorlds,
+  saveNewWorld,
+  updateExistingWorld,
+} from './life/cloudWorlds';
+import {
   boostBeing,
+  channelPowerOfLife,
   clampWorldControls,
   createLifeWorld,
   removeBeing,
   spawnBeingsInWorld,
   stepLifeWorld,
   triggerBloomRain,
+  triggerGaiaPulse,
+  triggerVolcanoEruption,
 } from './life/lifeEngine';
 import {
   BiomePresetId,
@@ -54,9 +72,65 @@ export default function App() {
   const [selectedCosmicEntity, setSelectedCosmicEntity] =
     useState<InspectableEntity | null>(null);
 
+  // Firebase Auth & Cloud Worlds State
+  const [authReady, setAuthReady] = useState<boolean>(false);
+  const [user, setUser] = useState<User | null>(null);
+  const [authBusy, setAuthBusy] = useState<boolean>(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [savedWorlds, setSavedWorlds] = useState<SavedWorldRecord[]>([]);
+  const [loadingWorlds, setLoadingWorlds] = useState<boolean>(false);
+  const [savingWorld, setSavingWorld] = useState<boolean>(false);
+  const [cloudError, setCloudError] = useState<string | null>(null);
+  const [activeCloudWorldId, setActiveCloudWorldId] = useState<string | null>(
+    null,
+  );
+
   const bumpSnapshot = useCallback(() => {
     setRenderTick((t) => (t + 1) % 1000000);
   }, []);
+
+  const refreshCloudWorlds = useCallback(async (uid: string) => {
+    setLoadingWorlds(true);
+    setCloudError(null);
+    try {
+      const worlds = await listSavedWorlds(uid);
+      setSavedWorlds(worlds);
+    } catch (error) {
+      setCloudError(
+        error instanceof Error
+          ? error.message
+          : 'Failed to load saved cloud worlds.',
+      );
+    } finally {
+      setLoadingWorlds(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const unsubscribe = subscribeAuthState(({ authReady: ready, user: u }) => {
+      setAuthReady(ready);
+      setUser(u);
+      if (ready && u) {
+        void (async () => {
+          try {
+            await ensureUserProfile(u);
+            await refreshCloudWorlds(u.uid);
+          } catch (error) {
+            setCloudError(
+              error instanceof Error
+                ? error.message
+                : 'Cloud profile sync failed.',
+            );
+          }
+        })();
+      } else {
+        setSavedWorlds([]);
+        setActiveCloudWorldId(null);
+        setCloudError(null);
+      }
+    });
+    return unsubscribe;
+  }, [refreshCloudWorlds]);
 
   // Keep Living World ticking in real time while user is on the See & Control page
   useEffect(() => {
@@ -120,6 +194,24 @@ export default function App() {
     bumpSnapshot();
   }, [bumpSnapshot]);
 
+  const handleTriggerGaiaPulse = useCallback(() => {
+    triggerGaiaPulse(worldRef.current);
+    bumpSnapshot();
+  }, [bumpSnapshot]);
+
+  const handleChannelPowerOfLife = useCallback(() => {
+    const res = channelPowerOfLife(worldRef.current, 'manual');
+    if (!res.activated) {
+      triggerGaiaPulse(worldRef.current);
+    }
+    bumpSnapshot();
+  }, [bumpSnapshot]);
+
+  const handleTriggerVolcanoEruption = useCallback(() => {
+    triggerVolcanoEruption(worldRef.current);
+    bumpSnapshot();
+  }, [bumpSnapshot]);
+
   const handleBoostBeing = useCallback(
     (id: string) => {
       boostBeing(worldRef.current, id);
@@ -143,6 +235,117 @@ export default function App() {
     setSelectedBeingId(id);
     setActivePage('world');
   }, []);
+
+  // Cloud Worlds & Auth Handlers
+  const handleSignIn = useCallback(async () => {
+    setAuthBusy(true);
+    setAuthError(null);
+    try {
+      await signInWithGoogle();
+    } catch (error) {
+      const msg =
+        error instanceof Error ? error.message : 'Google sign-in failed.';
+      setAuthError(
+        msg.includes('popup-closed-by-user')
+          ? 'Sign-in popup was closed before completing.'
+          : msg,
+      );
+    } finally {
+      setAuthBusy(false);
+    }
+  }, []);
+
+  const handleSignOut = useCallback(async () => {
+    setAuthBusy(true);
+    setAuthError(null);
+    try {
+      await signOutUser();
+    } catch (error) {
+      setAuthError(
+        error instanceof Error ? error.message : 'Sign-out failed.',
+      );
+    } finally {
+      setAuthBusy(false);
+    }
+  }, []);
+
+  const handleSaveNewCloudWorld = useCallback(
+    async (name: string, notes: string) => {
+      if (!user) return;
+      setSavingWorld(true);
+      setCloudError(null);
+      try {
+        const newId = await saveNewWorld(user, name, notes, worldRef.current);
+        setActiveCloudWorldId(newId);
+        await refreshCloudWorlds(user.uid);
+      } catch (error) {
+        setCloudError(
+          error instanceof Error ? error.message : 'Unable to save world.',
+        );
+        throw error;
+      } finally {
+        setSavingWorld(false);
+      }
+    },
+    [user, refreshCloudWorlds],
+  );
+
+  const handleUpdateCloudWorld = useCallback(
+    async (worldId: string, name: string, notes: string) => {
+      if (!user) return;
+      setSavingWorld(true);
+      setCloudError(null);
+      try {
+        await updateExistingWorld(
+          user,
+          worldId,
+          name,
+          notes,
+          worldRef.current,
+        );
+        await refreshCloudWorlds(user.uid);
+      } catch (error) {
+        setCloudError(
+          error instanceof Error ? error.message : 'Unable to update world.',
+        );
+        throw error;
+      } finally {
+        setSavingWorld(false);
+      }
+    },
+    [user, refreshCloudWorlds],
+  );
+
+  const handleLoadCloudWorld = useCallback(
+    (record: SavedWorldRecord) => {
+      const restored = extractRestoredControls(record);
+      worldRef.current = createLifeWorld(restored);
+      setSelectedBeingId(null);
+      setActiveCloudWorldId(record.id);
+      setWorldVersion((v) => v + 1);
+      bumpSnapshot();
+    },
+    [bumpSnapshot],
+  );
+
+  const handleDeleteCloudWorld = useCallback(
+    async (worldId: string) => {
+      if (!user) return;
+      setCloudError(null);
+      try {
+        await deleteSavedWorld(worldId);
+        if (activeCloudWorldId === worldId) {
+          setActiveCloudWorldId(null);
+        }
+        await refreshCloudWorlds(user.uid);
+      } catch (error) {
+        setCloudError(
+          error instanceof Error ? error.message : 'Unable to delete world.',
+        );
+      }
+    },
+    [user, activeCloudWorldId, refreshCloudWorlds],
+  );
 
   // Galaxy Handlers
   const handleUpdateGalaxyParams = useCallback(
@@ -262,12 +465,20 @@ export default function App() {
             onTickSnapshot={bumpSnapshot}
             onSpawnSpecies={handleSpawnSpecies}
             onTriggerRain={handleTriggerRain}
+            onChannelPowerOfLife={handleChannelPowerOfLife}
+            onTriggerEruption={handleTriggerVolcanoEruption}
+            onToggleAutoManage={() =>
+              handleUpdateWorldControls({
+                autoManage: !worldState.controls.autoManage,
+              })
+            }
             onBoostBeing={handleBoostBeing}
             onTogglePause={() =>
               handleUpdateWorldControls({ paused: !worldState.controls.paused })
             }
             onOpenObservatory={() => setActivePage('observatory')}
             paused={worldState.controls.paused}
+            autoManage={worldState.controls.autoManage}
             simSpeed={worldState.controls.simSpeed}
             selectedBeing={selectedBeing}
           />
@@ -283,8 +494,29 @@ export default function App() {
             onCreateNewWorld={handleCreateNewWorld}
             onSpawnSpecies={handleSpawnSpecies}
             onTriggerRain={handleTriggerRain}
+            onTriggerGaiaPulse={handleTriggerGaiaPulse}
+            onChannelPowerOfLife={handleChannelPowerOfLife}
+            onTriggerEruption={handleTriggerVolcanoEruption}
             onBoostBeing={handleBoostBeing}
             onRemoveBeing={handleRemoveBeing}
+            authReady={authReady}
+            user={user}
+            authBusy={authBusy}
+            authError={authError}
+            onSignIn={() => void handleSignIn()}
+            onSignOut={() => void handleSignOut()}
+            savedWorlds={savedWorlds}
+            loadingWorlds={loadingWorlds}
+            savingWorld={savingWorld}
+            cloudError={cloudError}
+            activeCloudWorldId={activeCloudWorldId}
+            onSaveNewWorld={handleSaveNewCloudWorld}
+            onUpdateActiveWorld={handleUpdateCloudWorld}
+            onLoadSavedWorld={handleLoadCloudWorld}
+            onDeleteSavedWorld={handleDeleteCloudWorld}
+            onRefreshWorlds={() => {
+              if (user) void refreshCloudWorlds(user.uid);
+            }}
           />
         )}
 
