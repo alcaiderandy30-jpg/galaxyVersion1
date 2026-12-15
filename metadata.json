@@ -1,0 +1,6 @@
+{
+  "name": "Aetherion — Cosmic Tower of Life & Galaxy Simulation",
+  "description": "Interactive 3D galaxy simulation featuring a luminous Tower of Life, swirling cosmic energy particle systems, animated solar system planetary orbits, smooth cluster camera navigation, and real-time bloom post-processing.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
